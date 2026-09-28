@@ -73,6 +73,7 @@ export function createApp(): Express {
         settings: '/api/settings',
         testOrders: 'POST /api/test-orders',
         shopifyWebhook: 'POST /webhooks/shopify/orders-create',
+        metaWebhook: 'GET/POST /webhooks/meta/whatsapp',
       },
     });
   });

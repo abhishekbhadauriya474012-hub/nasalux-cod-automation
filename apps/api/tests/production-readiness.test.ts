@@ -23,6 +23,10 @@ describe('Production Readiness & Health Probes', () => {
           apiVersion: '2026-07',
           webhookSecret: '',
         },
+        whatsapp: {
+          provider: 'mock',
+          meta: { accessToken: '', phoneNumberId: '', wabaId: '', verifyToken: '', appSecret: '', apiVersion: 'v21.0', templateName: 'nasalux_cod_order_confirm' },
+        },
         cod: {
           paymentMethods: ['Cash on Delivery'],
           sourceNames: ['web'],
@@ -50,6 +54,10 @@ describe('Production Readiness & Health Probes', () => {
           adminAccessToken: '',
           apiVersion: '2026-07',
           webhookSecret: '',
+        },
+        whatsapp: {
+          provider: 'mock',
+          meta: { accessToken: '', phoneNumberId: '', wabaId: '', verifyToken: '', appSecret: '', apiVersion: 'v21.0', templateName: 'nasalux_cod_order_confirm' },
         },
         cod: {
           paymentMethods: ['Cash on Delivery'],
@@ -83,6 +91,10 @@ describe('Production Readiness & Health Probes', () => {
           apiVersion: '2026-07',
           webhookSecret: 'shpw_webhook_secret_example',
         },
+        whatsapp: {
+          provider: 'mock',
+          meta: { accessToken: '', phoneNumberId: '', wabaId: '', verifyToken: '', appSecret: '', apiVersion: 'v21.0', templateName: 'nasalux_cod_order_confirm' },
+        },
         cod: {
           paymentMethods: ['Cash on Delivery', 'COD'],
           sourceNames: ['web', 'EasySell COD Form'],
@@ -111,6 +123,10 @@ describe('Production Readiness & Health Probes', () => {
           adminAccessToken: '',
           apiVersion: '2026-07',
           webhookSecret: '',
+        },
+        whatsapp: {
+          provider: 'mock',
+          meta: { accessToken: '', phoneNumberId: '', wabaId: '', verifyToken: '', appSecret: '', apiVersion: 'v21.0', templateName: 'nasalux_cod_order_confirm' },
         },
         cod: { paymentMethods: [], sourceNames: [] },
         resendCooldownMinutes: 30,

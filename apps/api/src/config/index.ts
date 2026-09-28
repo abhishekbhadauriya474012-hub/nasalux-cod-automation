@@ -24,6 +24,18 @@ export interface AppConfig {
     apiVersion: string;
     webhookSecret: string;
   };
+  whatsapp: {
+    provider: 'mock' | 'meta';
+    meta: {
+      accessToken: string;
+      phoneNumberId: string;
+      wabaId: string;
+      verifyToken: string;
+      appSecret: string;
+      apiVersion: string;
+      templateName: string;
+    };
+  };
   cod: {
     paymentMethods: string[];
     sourceNames: string[];
@@ -73,6 +85,18 @@ export const config: AppConfig = {
     apiVersion: process.env.SHOPIFY_API_VERSION || '2026-07',
     webhookSecret: process.env.SHOPIFY_WEBHOOK_SECRET || '',
   },
+  whatsapp: {
+    provider: (process.env.WHATSAPP_PROVIDER === 'meta' ? 'meta' : 'mock') as 'mock' | 'meta',
+    meta: {
+      accessToken: process.env.META_WHATSAPP_ACCESS_TOKEN || '',
+      phoneNumberId: process.env.META_PHONE_NUMBER_ID || '',
+      wabaId: process.env.META_WABA_ID || '',
+      verifyToken: process.env.META_VERIFY_TOKEN || '',
+      appSecret: process.env.META_APP_SECRET || '',
+      apiVersion: process.env.META_GRAPH_API_VERSION || 'v21.0',
+      templateName: process.env.META_TEMPLATE_NAME || 'nasalux_cod_order_confirm',
+    },
+  },
   cod: {
     paymentMethods: parseCommaSeparated(
       process.env.COD_PAYMENT_METHODS || 'Cash on Delivery,COD,Cash on Delivery (COD),cash_on_delivery'
@@ -120,6 +144,15 @@ export function validateConfig(cfg: AppConfig = config): ConfigValidationResult 
 
     if (!cfg.shopify.webhookSecret) {
       errors.push('SHOPIFY_WEBHOOK_SECRET is required in production for HMAC webhook validation.');
+    }
+
+    if (cfg.whatsapp.provider === 'meta') {
+      if (!cfg.whatsapp.meta.accessToken) {
+        errors.push('META_WHATSAPP_ACCESS_TOKEN is required when WHATSAPP_PROVIDER=meta.');
+      }
+      if (!cfg.whatsapp.meta.phoneNumberId) {
+        errors.push('META_PHONE_NUMBER_ID is required when WHATSAPP_PROVIDER=meta.');
+      }
     }
   }
 

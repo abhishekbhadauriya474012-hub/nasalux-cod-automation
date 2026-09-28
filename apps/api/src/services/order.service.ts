@@ -14,7 +14,9 @@ import {
 } from '../types/index.js';
 
 export class OrderService {
-  private whatsappProvider = getWhatsAppProvider();
+  private get whatsappProvider() {
+    return getWhatsAppProvider();
+  }
 
   /**
    * Creates a test order manually from Admin UI / Test Order Creator.
@@ -239,7 +241,11 @@ export class OrderService {
   /**
    * Handles customer confirming the order via WhatsApp interactive button.
    */
-  async confirmOrder(orderId: string): Promise<ConfirmOrderResult> {
+  async confirmOrder(
+    orderId: string,
+    channel: 'MOCK_WHATSAPP' | 'WHATSAPP' = 'MOCK_WHATSAPP',
+    externalMessageId?: string
+  ): Promise<ConfirmOrderResult> {
     const order = await this.getOrderById(orderId);
     if (!order) {
       throw new Error(`Order not found: ${orderId}`);
@@ -272,6 +278,8 @@ export class OrderService {
     await this.logEvent(order.id, 'CONFIRM_CLICKED', {
       customerPhone: order.customerPhone,
       confirmedAt: new Date().toISOString(),
+      channel,
+      externalMessageId,
     });
 
     // 3. Tag Shopify order with COD-CONFIRMED
@@ -287,9 +295,10 @@ export class OrderService {
     await prisma.message.create({
       data: {
         orderId: order.id,
-        channel: 'MOCK_WHATSAPP',
+        channel,
         direction: 'INBOUND',
         messageType: 'button_reply',
+        externalMessageId: externalMessageId || null,
         content: 'CONFIRM ORDER',
       },
     });
@@ -318,6 +327,7 @@ export class OrderService {
     await this.logEvent(order.id, 'WHATSAPP_MESSAGE_GENERATED', {
       messageId: replyResult.messageId,
       type: 'CONFIRMATION_REPLY',
+      channel: replyResult.channel,
     });
 
     logger.info(`[OrderService] Order #${order.shopifyOrderNumber} successfully CONFIRMED.`);
@@ -333,7 +343,11 @@ export class OrderService {
   /**
    * Handles customer cancelling the order via WhatsApp interactive button.
    */
-  async cancelOrder(orderId: string): Promise<CancelOrderResult> {
+  async cancelOrder(
+    orderId: string,
+    channel: 'MOCK_WHATSAPP' | 'WHATSAPP' = 'MOCK_WHATSAPP',
+    externalMessageId?: string
+  ): Promise<CancelOrderResult> {
     const order = await this.getOrderById(orderId);
     if (!order) {
       throw new Error(`Order not found: ${orderId}`);
@@ -366,6 +380,8 @@ export class OrderService {
     await this.logEvent(order.id, 'CANCEL_CLICKED', {
       customerPhone: order.customerPhone,
       cancelledAt: new Date().toISOString(),
+      channel,
+      externalMessageId,
     });
 
     // 3. Tag Shopify order with COD-CANCELLED
@@ -386,9 +402,10 @@ export class OrderService {
     await prisma.message.create({
       data: {
         orderId: order.id,
-        channel: 'MOCK_WHATSAPP',
+        channel,
         direction: 'INBOUND',
         messageType: 'button_reply',
+        externalMessageId: externalMessageId || null,
         content: 'CANCEL ORDER',
       },
     });
@@ -417,6 +434,7 @@ export class OrderService {
     await this.logEvent(order.id, 'WHATSAPP_MESSAGE_GENERATED', {
       messageId: replyResult.messageId,
       type: 'CANCELLATION_REPLY',
+      channel: replyResult.channel,
     });
 
     logger.info(`[OrderService] Order #${order.shopifyOrderNumber} successfully CANCELLED.`);
@@ -512,11 +530,16 @@ export class OrderService {
   }
 
   /**
-   * Simulates customer sending an inbound text message in WhatsApp.
+   * Handles customer sending an inbound text message in WhatsApp.
    * If customer types "confirm", "yes", "1", "confirm order" -> triggers confirmOrder
    * If customer types "cancel", "no", "2", "cancel order" -> triggers cancelOrder
    */
-  async handleInboundMessage(orderId: string, text: string) {
+  async handleInboundMessage(
+    orderId: string,
+    text: string,
+    channel: 'MOCK_WHATSAPP' | 'WHATSAPP' = 'MOCK_WHATSAPP',
+    externalMessageId?: string
+  ) {
     const order = await this.getOrderById(orderId);
     if (!order) {
       throw new Error(`Order not found: ${orderId}`);
@@ -526,21 +549,22 @@ export class OrderService {
 
     // Check confirm triggers
     if (['confirm', 'confirm order', 'yes', 'haan', '1', 'ok', 'yes confirm'].includes(trimmed)) {
-      return this.confirmOrder(order.id);
+      return this.confirmOrder(order.id, channel, externalMessageId);
     }
 
     // Check cancel triggers
     if (['cancel', 'cancel order', 'no', 'nahi', '2', 'please cancel', 'cancel my order'].includes(trimmed)) {
-      return this.cancelOrder(order.id);
+      return this.cancelOrder(order.id, channel, externalMessageId);
     }
 
     // Record custom inbound message
     await prisma.message.create({
       data: {
         orderId: order.id,
-        channel: 'MOCK_WHATSAPP',
+        channel,
         direction: 'INBOUND',
         messageType: 'text',
+        externalMessageId: externalMessageId || null,
         content: text.trim(),
       },
     });
@@ -551,7 +575,7 @@ export class OrderService {
     await prisma.message.create({
       data: {
         orderId: order.id,
-        channel: 'MOCK_WHATSAPP',
+        channel,
         direction: 'OUTBOUND',
         messageType: 'support_reply',
         content: replyContent,
@@ -564,6 +588,22 @@ export class OrderService {
       order: await this.getOrderById(order.id),
       whatsappResponse: replyContent,
     };
+  }
+
+  /**
+   * Finds the most recent PENDING COD order for a given customer phone number.
+   */
+  async findLatestPendingOrderByPhone(phone: string) {
+    const rawDigits = phone.replace(/[^0-9]/g, '');
+    const normalized = normalizePhoneNumber(phone);
+
+    return prisma.order.findFirst({
+      where: {
+        customerPhone: { in: [phone, normalized, rawDigits, `+${rawDigits}`] },
+        confirmationStatus: 'PENDING',
+      },
+      orderBy: { createdAt: 'desc' },
+    });
   }
 
   /**

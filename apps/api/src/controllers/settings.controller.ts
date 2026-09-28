@@ -7,6 +7,9 @@ export class SettingsController {
     try {
       const isShopifyConfigured = shopifyService.isConfigured();
 
+      const isMetaConfigured = Boolean(config.whatsapp.meta.accessToken && config.whatsapp.meta.phoneNumberId);
+      const isMetaActive = config.whatsapp.provider === 'meta' && !config.demoMode && isMetaConfigured;
+
       res.json({
         demoMode: config.demoMode,
         environment: config.nodeEnv,
@@ -29,11 +32,20 @@ export class SettingsController {
           webhookEndpoint: '/webhooks/shopify/orders-create',
         },
         whatsapp: {
-          mode: 'MOCK_WHATSAPP',
-          providerName: 'Mock WhatsApp Simulator',
-          metaApiConnected: false,
-          statusMessage: 'Active (Simulated). Meta WhatsApp Cloud API not connected yet.',
-          nextPhase: 'Replace MockWhatsAppProvider with MetaWhatsAppProvider in future phase.',
+          mode: isMetaActive ? 'WHATSAPP' : 'MOCK_WHATSAPP',
+          providerName: isMetaActive ? 'Meta WhatsApp Cloud API' : 'Mock WhatsApp Simulator',
+          metaApiConnected: isMetaActive,
+          configuredProvider: config.whatsapp.provider,
+          hasAccessToken: Boolean(config.whatsapp.meta.accessToken),
+          hasPhoneNumberId: Boolean(config.whatsapp.meta.phoneNumberId),
+          hasAppSecret: Boolean(config.whatsapp.meta.appSecret),
+          hasVerifyToken: Boolean(config.whatsapp.meta.verifyToken),
+          apiVersion: config.whatsapp.meta.apiVersion,
+          templateName: config.whatsapp.meta.templateName,
+          webhookEndpoint: '/webhooks/meta/whatsapp',
+          statusMessage: isMetaActive
+            ? 'Active (Live Meta WhatsApp Cloud API).'
+            : 'Active (Simulated Mock WhatsApp).',
         },
         codRules: {
           paymentMethods: config.cod.paymentMethods,

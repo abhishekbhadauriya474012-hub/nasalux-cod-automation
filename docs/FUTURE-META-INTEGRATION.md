@@ -1,12 +1,12 @@
-# Future Meta WhatsApp Cloud API Integration Plan
+# Meta WhatsApp Business Cloud API Integration Reference
 
-This document outlines the exact architectural roadmap to transition from the **Mock WhatsApp Simulator** (`MockWhatsAppProvider`) to the live **Meta WhatsApp Business Cloud API** (`MetaWhatsAppProvider`).
+This document outlines the architecture, configuration, and verification details for the **Meta WhatsApp Business Cloud API** integration (`MetaWhatsAppProvider`).
 
 ---
 
 ## 1. Architectural Overview
 
-The application was purposefully designed with a clean provider abstraction:
+The application features a provider abstraction that supports dual-mode operation:
 
 ```
                   ┌──────────────────────┐
@@ -17,213 +17,80 @@ The application was purposefully designed with a clean provider abstraction:
             ▼                                 ▼
 ┌───────────────────────┐         ┌───────────────────────┐
 │ MockWhatsAppProvider  │         │ MetaWhatsAppProvider  │
-│  (Phase 1 - Active)   │         │ (Phase 2 - Ready)     │
+│ (Demo & Local Default)│         │(Meta Cloud API Active)│
 └───────────────────────┘         └───────────────────────┘
 ```
 
-Because the entire order confirmation and cancellation logic communicates solely through `WhatsAppProvider`, replacing the mock layer requires **zero changes** to the database models, order services, idempotency rules, or Shopify tagging logic.
+The provider factory (`getWhatsAppProvider()`) dynamically routes traffic:
+1. When `DEMO_MODE=true` or `WHATSAPP_PROVIDER=mock`: `MockWhatsAppProvider` is used for in-app UI simulation.
+2. When `WHATSAPP_PROVIDER=meta` and credentials are configured: `MetaWhatsAppProvider` connects directly to Meta Graph API `v21.0`.
 
 ---
 
-## 2. Required Meta Developer App Credentials
+## 2. Environment Variables Configuration
 
-When ready to connect Meta, configure these environment variables in `.env`:
+To activate live Meta WhatsApp Cloud API messaging on Render or in production, configure the following variables:
 
 ```env
-# Meta WhatsApp Cloud API Configuration
-META_WHATSAPP_ACCESS_TOKEN=EAAG...your_permanent_system_user_token...
+# Provider Selection
+WHATSAPP_PROVIDER=meta
+
+# Meta WhatsApp Business Cloud API Credentials
+META_WHATSAPP_ACCESS_TOKEN=EAAB...your_system_user_access_token_here...
 META_PHONE_NUMBER_ID=109876543210987
 META_WABA_ID=987654321098765
-META_VERIFY_TOKEN=nasalux_secure_meta_webhook_verify_token_2026
+META_VERIFY_TOKEN=your_custom_webhook_verify_token_here
+META_APP_SECRET=your_meta_app_secret_here
 META_GRAPH_API_VERSION=v21.0
+META_TEMPLATE_NAME=nasalux_cod_order_confirm
 ```
 
 ---
 
-## 3. Implementation of `MetaWhatsAppProvider`
+## 3. Endpoints & Webhooks
 
-Create `apps/api/src/providers/whatsapp/meta-whatsapp.provider.ts`:
+### 3.1 Webhook Verification Handshake
+- **URL**: `https://<your-render-app>.onrender.com/webhooks/meta/whatsapp`
+- **Method**: `GET`
+- **Meta Verification**: Handled with `hub.mode === 'subscribe'` and `hub.verify_token === META_VERIFY_TOKEN`, returning `hub.challenge`.
 
-```typescript
-import {
-  WhatsAppProvider,
-  WhatsAppOrderPayload,
-  SendMessageResult,
-} from './whatsapp.provider.interface.js';
-import { logger } from '../../utils/logger.js';
-
-export class MetaWhatsAppProvider implements WhatsAppProvider {
-  private get accessToken(): string {
-    return process.env.META_WHATSAPP_ACCESS_TOKEN || '';
-  }
-
-  private get phoneNumberId(): string {
-    return process.env.META_PHONE_NUMBER_ID || '';
-  }
-
-  private get apiVersion(): string {
-    return process.env.META_GRAPH_API_VERSION || 'v21.0';
-  }
-
-  private get endpoint(): string {
-    return `https://graph.facebook.com/${this.apiVersion}/${this.phoneNumberId}/messages`;
-  }
-
-  async sendOrderConfirmation(order: WhatsAppOrderPayload): Promise<SendMessageResult> {
-    const formattedAmount = order.totalAmount.toLocaleString('en-IN');
-    const firstName = order.customerName.trim().split(' ')[0] || 'Customer';
-
-    // Meta approved template payload (e.g. 'nasalux_cod_order_confirm')
-    const payload = {
-      messaging_product: 'whatsapp',
-      recipient_type: 'individual',
-      to: order.customerPhone.replace('+', ''),
-      type: 'template',
-      template: {
-        name: 'nasalux_cod_order_confirm',
-        language: { code: 'en' },
-        components: [
-          {
-            type: 'body',
-            parameters: [
-              { type: 'text', text: firstName },
-              { type: 'text', text: order.shopifyOrderNumber },
-              { type: 'text', text: `₹${formattedAmount}` },
-              { type: 'text', text: 'Cash on Delivery' },
-            ],
-          },
-          {
-            type: 'button',
-            sub_type: 'quick_reply',
-            index: '0',
-            parameters: [{ type: 'payload', payload: `CONFIRM_${order.id}` }],
-          },
-          {
-            type: 'button',
-            sub_type: 'quick_reply',
-            index: '1',
-            parameters: [{ type: 'payload', payload: `CANCEL_${order.id}` }],
-          },
-        ],
-      },
-    };
-
-    const response = await fetch(this.endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${this.accessToken}`,
-      },
-      body: JSON.stringify(payload),
-    });
-
-    const data = await response.json();
-    const wamid = data?.messages?.[0]?.id || `wamid_${Date.now()}`;
-
-    return {
-      success: response.ok,
-      messageId: wamid,
-      channel: 'WHATSAPP',
-      content: `Template nasalux_cod_order_confirm dispatched to ${order.customerPhone}`,
-      timestamp: new Date(),
-    };
-  }
-
-  async sendMessage(phone: string, message: string): Promise<SendMessageResult> {
-    const payload = {
-      messaging_product: 'whatsapp',
-      to: phone.replace('+', ''),
-      type: 'text',
-      text: { body: message },
-    };
-
-    const response = await fetch(this.endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${this.accessToken}`,
-      },
-      body: JSON.stringify(payload),
-    });
-
-    const data = await response.json();
-    return {
-      success: response.ok,
-      messageId: data?.messages?.[0]?.id || `wamid_${Date.now()}`,
-      channel: 'WHATSAPP',
-      content: message,
-      timestamp: new Date(),
-    };
-  }
-
-  async sendConfirmationReply(order: WhatsAppOrderPayload): Promise<SendMessageResult> {
-    return this.sendMessage(
-      order.customerPhone,
-      `Thank you! Your Nasalux order #${order.shopifyOrderNumber} has been confirmed successfully. ✅\n\nWe will process your order for dispatch.\n\nNasalux`
-    );
-  }
-
-  async sendCancellationReply(order: WhatsAppOrderPayload): Promise<SendMessageResult> {
-    return this.sendMessage(
-      order.customerPhone,
-      `Your Nasalux order #${order.shopifyOrderNumber} cancellation request has been received.\n\nIf this was a mistake, please contact us.\n\nNasalux`
-    );
-  }
-}
-```
+### 3.2 Inbound Message & Interactive Button Receiver
+- **URL**: `https://<your-render-app>.onrender.com/webhooks/meta/whatsapp`
+- **Method**: `POST`
+- **Signature Verification**: Validated with `X-Hub-Signature-256` HMAC SHA-256 using `META_APP_SECRET` and constant-time buffer comparison (`crypto.timingSafeEqual`).
+- **Events Supported**:
+  - Quick Reply button taps (`message.type === 'button'`) with payloads `CONFIRM_<orderId>` and `CANCEL_<orderId>`.
+  - Interactive button taps (`message.type === 'interactive'`) with `button_reply.id`.
+  - Fallback text messages (`message.type === 'text'`) routed to customer's active pending order.
+  - Delivery status updates (`statuses`) acknowledged with HTTP 200.
+  - Event deduplication using Meta message ID (`wamid`).
 
 ---
 
-## 4. Meta Webhook Receiver Endpoint
+## 4. Meta Approved Template Setup
 
-When customer taps `CONFIRM ORDER` or `CANCEL ORDER` on real WhatsApp, Meta Cloud API sends a webhook to your backend.
+When setting up your message template on the Meta WhatsApp Business Platform:
 
-### 4.1 Verification Endpoint (`GET /webhooks/whatsapp`)
-Meta sends a GET request during webhook setup to verify the endpoint:
-```typescript
-router.get('/whatsapp', (req, res) => {
-  const mode = req.query['hub.mode'];
-  const token = req.query['hub.verify_token'];
-  const challenge = req.query['hub.challenge'];
+- **Template Name**: `nasalux_cod_order_confirm`
+- **Category**: `UTILITY`
+- **Language**: `en`
+- **Body Text**:
+  ```text
+  Hello {{1}},
 
-  if (mode === 'subscribe' && token === process.env.META_VERIFY_TOKEN) {
-    res.status(200).send(challenge);
-  } else {
-    res.sendStatus(403);
-  }
-});
-```
+  Thank you for shopping with Nasalux! We received your Cash on Delivery (COD) order {{2}} for total {{3}} ({{4}}).
 
-### 4.2 Inbound Message Receiver (`POST /webhooks/whatsapp`)
-When customer presses a quick reply button:
-```typescript
-router.post('/whatsapp', async (req, res) => {
-  const body = req.body;
-  const message = body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0];
-
-  if (message?.type === 'button') {
-    const payload = message.button.payload; // e.g. "CONFIRM_<orderId>" or "CANCEL_<orderId>"
-    if (payload.startsWith('CONFIRM_')) {
-      const orderId = payload.replace('CONFIRM_', '');
-      await orderService.confirmOrder(orderId);
-    } else if (payload.startsWith('CANCEL_')) {
-      const orderId = payload.replace('CANCEL_', '');
-      await orderService.cancelOrder(orderId);
-    }
-  }
-
-  res.sendStatus(200);
-});
-```
+  Please tap below to confirm or cancel your order:
+  ```
+- **Buttons**:
+  - Button 1: Quick Reply — `Confirm Order` (Payload: `CONFIRM_{{order_id}}`)
+  - Button 2: Quick Reply — `Cancel Order` (Payload: `CANCEL_{{order_id}}`)
 
 ---
 
-## 5. Summary of Transition Checklist
+## 5. Security & Safety
 
-| Step | Action | Status in Phase 1 | Status in Phase 2 |
-|---|---|---|---|
-| 1 | Create Meta App & WhatsApp Business Account | Skipped | To configure in Meta Developer Portal |
-| 2 | Add permanent System User Access Token | Skipped | Add `META_WHATSAPP_ACCESS_TOKEN` in `.env` |
-| 3 | Create Message Template on Meta | Mock Template Service | Submit `nasalux_cod_order_confirm` for approval |
-| 4 | Switch Provider Factory | Uses `MockWhatsAppProvider` | Return `MetaWhatsAppProvider` in `getWhatsAppProvider()` |
-| 5 | Verify Inbound Webhook | UI simulator calls `/api/orders/:id/confirm` | Meta webhook receives button payload |
+- **No Secrets in Git**: No credentials, tokens, or app secrets are stored in repository source code or default configuration.
+- **Constant-Time Comparison**: Webhook signatures are checked using `crypto.timingSafeEqual` to prevent timing attacks.
+- **Idempotency**: All webhook events and state transitions are deduplicated and guarded against invalid state transitions.
+- **Fail-Safe Fallback**: If credentials are missing in development, system falls back to `MockWhatsAppProvider` with descriptive warning logs.
