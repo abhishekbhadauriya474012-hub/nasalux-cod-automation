@@ -1,0 +1,15 @@
+# Netlify Configuration for Nasalux COD Automation React/Vite Frontend
+
+[build]
+  command = "npm run build:web"
+  publish = "apps/web/dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+  VITE_API_BASE_URL = "https://nasalux-cod-automation.onrender.com"
+
+# Single Page Application (SPA) routing
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
