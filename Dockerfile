@@ -5,7 +5,7 @@ FROM node:22-slim AS base
 WORKDIR /app
 RUN apt-get update -y && apt-get install -y openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 
-# 2. Dependencies Stage
+# 2. Dependencies Stage (npm workspaces install)
 FROM base AS dependencies
 COPY package.json package-lock.json* ./
 COPY apps/api/package.json ./apps/api/
@@ -15,7 +15,6 @@ RUN npm ci
 # 3. Builder Stage
 FROM base AS builder
 COPY --from=dependencies /app/node_modules ./node_modules
-COPY --from=dependencies /app/apps/api/node_modules ./apps/api/node_modules
 COPY package.json ./
 COPY apps/api ./apps/api
 WORKDIR /app/apps/api
@@ -30,8 +29,7 @@ WORKDIR /app
 
 COPY package.json ./
 COPY apps/api/package.json ./apps/api/
-COPY --from=dependencies /app/node_modules ./node_modules
-COPY --from=dependencies /app/apps/api/node_modules ./apps/api/node_modules
+COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/apps/api/dist ./apps/api/dist
 COPY --from=builder /app/apps/api/prisma ./apps/api/prisma
 
