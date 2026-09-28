@@ -1,0 +1,77 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum ConfirmationStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  FAILED
+}
+
+enum MessageChannel {
+  MOCK_WHATSAPP
+  WHATSAPP
+}
+
+enum MessageDirection {
+  OUTBOUND
+  INBOUND
+}
+
+model Order {
+  id                 String             @id @default(uuid())
+  shopifyOrderId     String             @unique
+  shopifyOrderNumber String
+  customerName       String
+  customerPhone      String
+  customerEmail      String?
+  totalAmount        Float
+  currency           String             @default("INR")
+  paymentMethod      String
+  isCOD              Boolean            @default(true)
+  confirmationStatus ConfirmationStatus @default(PENDING)
+  whatsappMessageId  String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  events             OrderEvent[]
+  messages           Message[]
+
+  @@index([customerPhone])
+  @@index([confirmationStatus])
+}
+
+model OrderEvent {
+  id        String   @id @default(uuid())
+  orderId   String
+  eventType String
+  payload   String?
+  createdAt DateTime @default(now())
+
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([eventType])
+}
+
+model Message {
+  id                String           @id @default(uuid())
+  orderId           String
+  channel           MessageChannel   @default(MOCK_WHATSAPP)
+  direction         MessageDirection
+  messageType       String           @default("template")
+  externalMessageId String?
+  content           String
+  createdAt         DateTime         @default(now())
+
+  order             Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}

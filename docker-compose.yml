@@ -1,0 +1,48 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: nasalux-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nasalux_user
+      POSTGRES_PASSWORD: nasalux_password_change_in_prod
+      POSTGRES_DB: nasalux_cod_production
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nasalux_user -d nasalux_cod_production"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: nasalux-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DEMO_MODE: "false"
+      DATABASE_URL: postgresql://nasalux_user:nasalux_password_change_in_prod@postgres:5432/nasalux_cod_production?schema=public
+      SHOPIFY_STORE_DOMAIN: ${SHOPIFY_STORE_DOMAIN:-nasalux.myshopify.com}
+      SHOPIFY_CLIENT_ID: ${SHOPIFY_CLIENT_ID}
+      SHOPIFY_CLIENT_SECRET: ${SHOPIFY_CLIENT_SECRET}
+      SHOPIFY_WEBHOOK_SECRET: ${SHOPIFY_WEBHOOK_SECRET}
+      SHOPIFY_API_VERSION: "2026-07"
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      RESEND_COOLDOWN_MINUTES: "30"
+      AUTO_CANCEL_SHOPIFY_ORDER: "false"
+    ports:
+      - "3000:3000"
+
+volumes:
+  pgdata:

@@ -1,0 +1,51 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Order {
+  id                 String       @id @default(uuid())
+  shopifyOrderId     String       @unique
+  shopifyOrderNumber String
+  customerName       String
+  customerPhone      String
+  customerEmail      String?
+  totalAmount        Float
+  currency           String       @default("INR")
+  paymentMethod      String
+  isCOD              Boolean      @default(true)
+  confirmationStatus String       @default("PENDING")
+  whatsappMessageId  String?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  events             OrderEvent[]
+  messages           Message[]
+}
+
+model OrderEvent {
+  id        String   @id @default(uuid())
+  orderId   String
+  eventType String
+  payload   String?
+  createdAt DateTime @default(now())
+
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model Message {
+  id                String   @id @default(uuid())
+  orderId           String
+  channel           String   @default("MOCK_WHATSAPP")
+  direction         String
+  messageType       String   @default("template")
+  externalMessageId String?
+  content           String
+  createdAt         DateTime @default(now())
+
+  order             Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
