@@ -196,6 +196,73 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
     const content = messageTemplateService.buildCancellationReplyMessage(order);
     return this.sendMessage(order.customerPhone, content);
   }
+
+  /**
+   * Sends the standard Meta pre-approved 'hello_world' test template.
+   */
+  async sendHelloWorldTemplate(phone: string): Promise<SendMessageResult> {
+    if (!this.accessToken || !this.phoneNumberId) {
+      throw new Error(
+        'Meta WhatsApp credentials unconfigured. Set META_WHATSAPP_ACCESS_TOKEN and META_PHONE_NUMBER_ID.'
+      );
+    }
+
+    const cleanPhone = phone.replace(/[^0-9]/g, '');
+    const payload = {
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: cleanPhone,
+      type: 'template',
+      template: {
+        name: 'hello_world',
+        language: { code: 'en_US' },
+      },
+    };
+
+    try {
+      const response = await fetch(this.endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.accessToken}`,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        const errorMsg = data?.error?.message || `HTTP ${response.status} ${response.statusText}`;
+        logger.error(`[MetaWhatsAppProvider] Meta API error sending hello_world template: ${errorMsg}`);
+        throw new Error(`Meta WhatsApp API error: ${errorMsg}`);
+      }
+
+      const wamid = data?.messages?.[0]?.id || `wamid_${Date.now()}`;
+
+      return {
+        success: true,
+        messageId: wamid,
+        channel: 'WHATSAPP',
+        content: 'Hello World test template message',
+        timestamp: new Date(),
+      };
+    } catch (error: any) {
+      logger.error(`[MetaWhatsAppProvider] Failed to send hello_world template: ${error.message}`);
+      throw error;
+    }
+  }
+}
+
+let latestInboundPhone: string | null = null;
+
+export function setLatestInboundPhone(phone: string): void {
+  if (phone && phone.trim()) {
+    latestInboundPhone = phone.trim();
+  }
+}
+
+export function getLatestInboundPhone(): string | null {
+  return latestInboundPhone;
 }
 
 export const metaWhatsAppProvider = new MetaWhatsAppProvider();

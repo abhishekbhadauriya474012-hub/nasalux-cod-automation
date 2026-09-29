@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { config } from '../config/index.js';
 import { shopifyService } from '../services/shopify.service.js';
-import { metaWhatsAppProvider } from '../providers/whatsapp/meta-whatsapp.provider.js';
+import { metaWhatsAppProvider, getLatestInboundPhone } from '../providers/whatsapp/meta-whatsapp.provider.js';
 import { logger } from '../utils/logger.js';
 
 export class SettingsController {
@@ -64,7 +64,6 @@ export class SettingsController {
    */
   async testMetaWhatsApp(req: Request, res: Response): Promise<void> {
     try {
-      const recipientPhone = req.body?.phone || '+916261234567';
       const isConfigured = Boolean(
         config.whatsapp.meta.accessToken && config.whatsapp.meta.phoneNumberId
       );
@@ -77,6 +76,35 @@ export class SettingsController {
         return;
       }
 
+      let recipientPhone = req.body?.phone;
+      if (!recipientPhone) {
+        recipientPhone = process.env.META_TEST_PHONE || process.env.META_RECIPIENT_PHONE || getLatestInboundPhone() || '';
+      }
+
+      if (!recipientPhone) {
+        res.status(400).json({
+          success: false,
+          error: 'Recipient phone number not specified. Pass a verified test number or send a WhatsApp message to the business number first.',
+        });
+        return;
+      }
+
+      const templateName = req.body?.templateName || req.body?.template || config.whatsapp.meta.templateName;
+
+      // If user wants hello_world template
+      if (templateName === 'hello_world') {
+        const result = await metaWhatsAppProvider.sendHelloWorldTemplate(recipientPhone);
+        res.status(200).json({
+          success: true,
+          type: 'template',
+          templateName: 'hello_world',
+          messageId: result.messageId,
+          channel: result.channel,
+        });
+        return;
+      }
+
+      // If user wants raw text message
       if (req.body?.type === 'text') {
         const textMessage = req.body?.message || 'Nasalux COD Test Message';
         const result = await metaWhatsAppProvider.sendMessage(recipientPhone, textMessage);
@@ -89,6 +117,7 @@ export class SettingsController {
         return;
       }
 
+      // Default: send order confirmation template
       const result = await metaWhatsAppProvider.sendOrderConfirmation({
         id: 'test-preview-' + Date.now(),
         shopifyOrderId: 'gid://shopify/Order/9999999999',

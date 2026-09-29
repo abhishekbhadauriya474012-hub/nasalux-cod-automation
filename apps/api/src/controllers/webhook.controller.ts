@@ -4,6 +4,7 @@ import { shopifyOrderWebhookSchema } from '../schemas/webhook.schema.js';
 import { config } from '../config/index.js';
 import { prisma } from '../db/client.js';
 import { logger } from '../utils/logger.js';
+import { setLatestInboundPhone } from '../providers/whatsapp/meta-whatsapp.provider.js';
 
 export class WebhookController {
   /**
@@ -82,7 +83,11 @@ export class WebhookController {
 
           for (const message of messages) {
             const wamid = message?.id;
-            const fromPhone = message?.from;
+            const fromPhone = message?.from || value?.contacts?.[0]?.wa_id;
+
+            if (fromPhone) {
+              setLatestInboundPhone(fromPhone);
+            }
 
             // 1. Idempotency check: Deduplicate already processed WhatsApp message IDs
             if (wamid) {
