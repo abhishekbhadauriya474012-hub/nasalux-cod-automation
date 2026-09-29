@@ -32,6 +32,20 @@ describe('API Endpoints & End-to-End Workflow', () => {
     expect(res.body.shopify.webhookSecret).toBeUndefined();
   });
 
+  it('POST /api/settings/test-whatsapp should reject when credentials are not configured', async () => {
+    const originalToken = config.whatsapp.meta.accessToken;
+    config.whatsapp.meta.accessToken = '';
+
+    const res = await request(app)
+      .post('/api/settings/test-whatsapp')
+      .send({ phone: '+919876543210' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
+
+    config.whatsapp.meta.accessToken = originalToken;
+  });
+
   it('POST /api/test-orders should create order and generate simulator message', async () => {
     const payload = {
       customerName: 'Kaphmingliana Hmingtea',
