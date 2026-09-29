@@ -143,6 +143,89 @@ export class SettingsController {
       });
     }
   }
+
+  /**
+   * Checks the status and availability of message templates on Meta WhatsApp Business Platform.
+   */
+  async checkMetaTemplate(req: Request, res: Response): Promise<void> {
+    try {
+      const templateName = (req.query?.name as string) || config.whatsapp.meta.templateName || 'nasalux_cod_order_confirm';
+      const accessToken = config.whatsapp.meta.accessToken;
+      const apiVersion = config.whatsapp.meta.apiVersion || 'v21.0';
+
+      if (!accessToken) {
+        res.status(400).json({
+          success: false,
+          error: 'META_WHATSAPP_ACCESS_TOKEN is not configured.',
+        });
+        return;
+      }
+
+      let wabaId = config.whatsapp.meta.wabaId;
+
+      if (!wabaId && config.whatsapp.meta.phoneNumberId) {
+        const phoneEndpoint = `https://graph.facebook.com/${apiVersion}/${config.whatsapp.meta.phoneNumberId}?fields=whatsapp_business_account`;
+        const phoneRes = await fetch(phoneEndpoint, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        const phoneData = await phoneRes.json();
+        wabaId = phoneData?.whatsapp_business_account?.id;
+      }
+
+      if (!wabaId) {
+        res.status(400).json({
+          success: false,
+          error: 'Could not resolve WhatsApp Business Account ID (WABA_ID). Set META_WABA_ID in environment.',
+        });
+        return;
+      }
+
+      const templateEndpoint = `https://graph.facebook.com/${apiVersion}/${wabaId}/message_templates?name=${encodeURIComponent(templateName)}`;
+      const templateRes = await fetch(templateEndpoint, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      const templateData = await templateRes.json();
+
+      if (!templateRes.ok) {
+        const errorMsg = templateData?.error?.message || `HTTP ${templateRes.status}`;
+        res.status(502).json({
+          success: false,
+          error: `Meta WhatsApp API error: ${errorMsg}`,
+        });
+        return;
+      }
+
+      const templates = templateData?.data || [];
+      const matched = templates.find((t: any) => t.name === templateName);
+
+      if (!matched) {
+        res.status(200).json({
+          success: true,
+          exists: false,
+          templateName,
+          status: 'NOT_FOUND',
+          totalTemplatesOnAccount: templates.length,
+          availableTemplateNames: templates.map((t: any) => t.name),
+        });
+        return;
+      }
+
+      res.status(200).json({
+        success: true,
+        exists: true,
+        templateName: matched.name,
+        status: matched.status,
+        category: matched.category,
+        language: matched.language,
+      });
+    } catch (err: any) {
+      logger.error(`[SettingsController] Check Meta template failed: ${err.message}`);
+      res.status(502).json({
+        success: false,
+        error: err.message,
+      });
+    }
+  }
 }
 
 export const settingsController = new SettingsController();
