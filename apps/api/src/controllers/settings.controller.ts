@@ -163,13 +163,36 @@ export class SettingsController {
 
       let wabaId = config.whatsapp.meta.wabaId;
 
+      if (!wabaId) {
+        // Method 1: Check debug_token granular_scopes for WABA target_ids
+        try {
+          const debugEndpoint = `https://graph.facebook.com/${apiVersion}/debug_token?input_token=${accessToken}&access_token=${accessToken}`;
+          const debugRes = await fetch(debugEndpoint);
+          const debugData = await debugRes.json();
+          const granularScopes = debugData?.data?.granular_scopes || [];
+          for (const s of granularScopes) {
+            if (s.target_ids && s.target_ids.length > 0) {
+              wabaId = s.target_ids[0];
+              break;
+            }
+          }
+        } catch (e) {
+          logger.debug('[SettingsController] debug_token resolution attempt skipped:', e);
+        }
+      }
+
       if (!wabaId && config.whatsapp.meta.phoneNumberId) {
-        const phoneEndpoint = `https://graph.facebook.com/${apiVersion}/${config.whatsapp.meta.phoneNumberId}?fields=whatsapp_business_account`;
-        const phoneRes = await fetch(phoneEndpoint, {
-          headers: { Authorization: `Bearer ${accessToken}` },
-        });
-        const phoneData = await phoneRes.json();
-        wabaId = phoneData?.whatsapp_business_account?.id;
+        // Method 2: Check phone number node
+        try {
+          const phoneEndpoint = `https://graph.facebook.com/${apiVersion}/${config.whatsapp.meta.phoneNumberId}?fields=whatsapp_business_account`;
+          const phoneRes = await fetch(phoneEndpoint, {
+            headers: { Authorization: `Bearer ${accessToken}` },
+          });
+          const phoneData = await phoneRes.json();
+          wabaId = phoneData?.whatsapp_business_account?.id;
+        } catch (e) {
+          logger.debug('[SettingsController] phone endpoint resolution attempt skipped:', e);
+        }
       }
 
       if (!wabaId) {
