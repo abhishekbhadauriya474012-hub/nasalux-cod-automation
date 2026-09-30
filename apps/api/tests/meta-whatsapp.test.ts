@@ -42,7 +42,7 @@ describe('Meta WhatsApp Integration & Webhook Suite', () => {
   describe('MetaWhatsAppProvider Unit & Template Payload Builder', () => {
     const provider = new MetaWhatsAppProvider();
 
-    it('should build correct template payload with exact 4 body parameters', () => {
+    it('should build correct template payload with exact 3 body parameters', () => {
       const orderData = {
         id: 'uuid-1234-5678',
         shopifyOrderId: 'shopify_order_123',
@@ -50,6 +50,7 @@ describe('Meta WhatsApp Integration & Webhook Suite', () => {
         customerName: 'Abhishek Bhadauriya',
         customerPhone: '+919876543210',
         totalAmount: 2499,
+        paymentMethod: 'Cash on Delivery',
       };
 
       const payload = provider.buildConfirmationTemplatePayload(orderData);
@@ -65,12 +66,32 @@ describe('Meta WhatsApp Integration & Webhook Suite', () => {
       expect(payload.template.components).toHaveLength(1);
       const bodyComponent = payload.template.components.find((c: any) => c.type === 'body');
       expect(bodyComponent).toBeDefined();
+      expect(bodyComponent.parameters).toHaveLength(3);
       expect(bodyComponent.parameters).toEqual([
         { type: 'text', text: 'Abhishek' },
         { type: 'text', text: '1005' },
         { type: 'text', text: '₹2,499' },
-        { type: 'text', text: 'Cash on Delivery' },
       ]);
+    });
+
+    it('regression: should strictly NOT include payment method as a 4th parameter or extra button blocks', () => {
+      const payload = provider.buildConfirmationTemplatePayload({
+        id: 'uuid-test-regression',
+        shopifyOrderId: 'gid://shopify/Order/12345',
+        shopifyOrderNumber: '1001',
+        customerName: 'Abhishek',
+        customerPhone: '+916265521037',
+        totalAmount: 2499,
+        paymentMethod: 'Cash on Delivery',
+      });
+
+      const bodyComponent = payload.template.components.find((c: any) => c.type === 'body');
+      expect(bodyComponent.parameters).toHaveLength(3);
+      const hasPaymentMethod = bodyComponent.parameters.some((p: any) => p.text === 'Cash on Delivery');
+      expect(hasPaymentMethod).toBe(false);
+
+      const buttonComponents = payload.template.components.filter((c: any) => c.type === 'button');
+      expect(buttonComponents).toHaveLength(0);
     });
 
     it('should sanitize phone numbers for recipient', () => {

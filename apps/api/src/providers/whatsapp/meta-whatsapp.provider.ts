@@ -53,7 +53,6 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
               { type: 'text', text: firstName },
               { type: 'text', text: order.shopifyOrderNumber },
               { type: 'text', text: `₹${amountStr}` },
-              { type: 'text', text: order.paymentMethod || 'Cash on Delivery' },
             ],
           },
         ],
