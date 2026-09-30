@@ -409,6 +409,31 @@ export class SettingsController {
         return;
       }
 
+      const templateId = (req.query?.templateId as string) || (req.query?.id as string) || '1629833388614368';
+      let templateByIdDetails: any = null;
+
+      if (templateId) {
+        try {
+          const directTemplateEndpoint = `https://graph.facebook.com/${apiVersion}/${templateId}?fields=id,name,status,category,language,components,quality_score`;
+          const directRes = await fetch(directTemplateEndpoint, {
+            headers: { Authorization: `Bearer ${accessToken}` },
+          });
+          const directData = await directRes.json();
+          if (directData?.id) {
+            templateByIdDetails = directData;
+          } else if (directData?.error) {
+            templateByIdDetails = {
+              valid: false,
+              error: directData.error.message,
+              code: directData.error.code,
+              type: directData.error.type,
+            };
+          }
+        } catch (e: any) {
+          templateByIdDetails = { error: e.message };
+        }
+      }
+
       const templates: any[] = templateData?.data || [];
       const templateSummaries = templates.map((t: any) => ({
         id: t.id,
@@ -419,15 +444,18 @@ export class SettingsController {
         components: t.components,
       }));
 
-      const matched = templates.find(
-        (t: any) => t.name === templateName || t.name?.toLowerCase() === templateName?.toLowerCase()
-      );
+      const matched =
+        templates.find(
+          (t: any) => t.name === templateName || t.name?.toLowerCase() === templateName?.toLowerCase()
+        ) || (templateByIdDetails?.id ? templateByIdDetails : null);
 
       if (!matched) {
         res.status(200).json({
           success: true,
           exists: false,
           templateName,
+          templateId,
+          templateByIdDetails,
           status: 'NOT_FOUND',
           totalTemplatesOnAccount: templates.length,
           allTemplatesOnAccount: templateSummaries,
@@ -446,6 +474,8 @@ export class SettingsController {
         success: true,
         exists: true,
         templateName: matched.name,
+        templateId: matched.id || templateId,
+        templateByIdDetails,
         status: matched.status,
         category: matched.category,
         language: matched.language,
