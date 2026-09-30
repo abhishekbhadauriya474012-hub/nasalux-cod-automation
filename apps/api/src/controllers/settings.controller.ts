@@ -198,6 +198,10 @@ export class SettingsController {
         }
       }
 
+      let wabaName: string | null = null;
+      let wabaAccountsFound: any[] = [];
+      let discoveryLogs: string[] = [];
+
       if (!wabaId) {
         // Method 2: Check debug_token granular_scopes for WABA target_ids
         try {
@@ -216,20 +220,92 @@ export class SettingsController {
               if (s.target_ids && s.target_ids.length > 0) {
                 wabaId = s.target_ids[0];
                 debugTokenDiagnostic.resolvedWabaId = wabaId;
+                discoveryLogs.push(`Found WABA ${wabaId} in debug_token granular_scopes for scope ${s.scope}`);
                 break;
               }
             }
 
-            // If still not resolved, query app's or user's whatsapp_business_accounts
-            if (!wabaId && debugData.data.app_id) {
-              const wabaEndpoint = `https://graph.facebook.com/${apiVersion}/${debugData.data.app_id}/whatsapp_business_accounts`;
-              const wabaRes = await fetch(wabaEndpoint, {
-                headers: { Authorization: `Bearer ${accessToken}` },
-              });
-              const wabaData = await wabaRes.json();
-              if (wabaData?.data && wabaData.data.length > 0) {
-                wabaId = wabaData.data[0].id;
-                debugTokenDiagnostic.resolvedWabaId = wabaId;
+            const appId = debugData.data.app_id;
+
+            // Strategy A: me/businesses
+            try {
+              const bizEndpoint = `https://graph.facebook.com/${apiVersion}/me/businesses?fields=id,name,owned_whatsapp_business_accounts{id,name,currency,phone_numbers{id,display_phone_number,verified_name}},client_whatsapp_business_accounts{id,name,currency,phone_numbers{id,display_phone_number,verified_name}}`;
+              const bizRes = await fetch(bizEndpoint, { headers: { Authorization: `Bearer ${accessToken}` } });
+              const bizData = await bizRes.json();
+              if (bizData?.data) {
+                for (const b of bizData.data) {
+                  const owned = b.owned_whatsapp_business_accounts?.data || [];
+                  const client = b.client_whatsapp_business_accounts?.data || [];
+                  for (const acc of [...owned, ...client]) {
+                    wabaAccountsFound.push({
+                      id: acc.id,
+                      name: acc.name,
+                      businessName: b.name,
+                      phoneNumbers: acc.phone_numbers?.data || [],
+                    });
+                  }
+                }
+              }
+            } catch (e: any) {
+              discoveryLogs.push(`me/businesses query error: ${e.message}`);
+            }
+
+            // Strategy B: me/whatsapp_business_accounts or me/assigned_whatsapp_business_accounts
+            try {
+              const meWabaEndpoint = `https://graph.facebook.com/${apiVersion}/me/whatsapp_business_accounts?fields=id,name,currency,phone_numbers{id,display_phone_number,verified_name}`;
+              const meWabaRes = await fetch(meWabaEndpoint, { headers: { Authorization: `Bearer ${accessToken}` } });
+              const meWabaData = await meWabaRes.json();
+              if (meWabaData?.data) {
+                for (const acc of meWabaData.data) {
+                  if (!wabaAccountsFound.some((x) => x.id === acc.id)) {
+                    wabaAccountsFound.push({
+                      id: acc.id,
+                      name: acc.name,
+                      phoneNumbers: acc.phone_numbers?.data || [],
+                    });
+                  }
+                }
+              }
+            } catch (e: any) {
+              discoveryLogs.push(`me/whatsapp_business_accounts query error: ${e.message}`);
+            }
+
+            // Strategy C: appId/whatsapp_business_accounts
+            if (appId) {
+              try {
+                const appWabaEndpoint = `https://graph.facebook.com/${apiVersion}/${appId}/whatsapp_business_accounts?fields=id,name,currency,phone_numbers{id,display_phone_number,verified_name}`;
+                const appWabaRes = await fetch(appWabaEndpoint, { headers: { Authorization: `Bearer ${accessToken}` } });
+                const appWabaData = await appWabaRes.json();
+                if (appWabaData?.data) {
+                  for (const acc of appWabaData.data) {
+                    if (!wabaAccountsFound.some((x) => x.id === acc.id)) {
+                      wabaAccountsFound.push({
+                        id: acc.id,
+                        name: acc.name,
+                        phoneNumbers: acc.phone_numbers?.data || [],
+                      });
+                    }
+                  }
+                }
+              } catch (e: any) {
+                discoveryLogs.push(`app/whatsapp_business_accounts query error: ${e.message}`);
+              }
+            }
+
+            // Match phone number ID across discovered WABAs
+            const targetPhoneId = config.whatsapp.meta.phoneNumberId;
+            if (targetPhoneId && wabaAccountsFound.length > 0) {
+              const matchedByPhone = wabaAccountsFound.find((w) =>
+                w.phoneNumbers?.some((p: any) => String(p.id) === String(targetPhoneId))
+              );
+              if (matchedByPhone) {
+                wabaId = matchedByPhone.id;
+                wabaName = matchedByPhone.name;
+                discoveryLogs.push(`Phone ${targetPhoneId} matched WABA ${wabaId} (${wabaName})`);
+              } else if (!wabaId && wabaAccountsFound.length === 1) {
+                wabaId = wabaAccountsFound[0].id;
+                wabaName = wabaAccountsFound[0].name;
+                discoveryLogs.push(`Defaulted to single accessible WABA ${wabaId} (${wabaName})`);
               }
             }
           } else if (debugData?.error) {
@@ -250,6 +326,8 @@ export class SettingsController {
           error: 'Could not resolve WhatsApp Business Account ID (WABA_ID). Set META_WABA_ID in environment or verify phone permissions.',
           phoneNumberCheck: phoneDiagnostic,
           debugTokenCheck: debugTokenDiagnostic,
+          wabaAccountsFound,
+          discoveryLogs,
         });
         return;
       }
@@ -292,7 +370,9 @@ export class SettingsController {
         category: matched.category,
         language: matched.language,
         wabaId,
+        wabaName,
         phoneNumberDetails: phoneDiagnostic,
+        wabaAccountsFound,
       });
     } catch (err: any) {
       logger.error(`[SettingsController] Check Meta template failed: ${err.message}`);
