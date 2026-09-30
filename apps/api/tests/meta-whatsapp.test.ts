@@ -30,6 +30,7 @@ describe('Meta WhatsApp Integration & Webhook Suite', () => {
     config.whatsapp.meta.phoneNumberId = '100000000000001';
     config.whatsapp.meta.accessToken = 'EAABtest_token_12345';
     config.whatsapp.meta.templateName = 'nasalux_cod_order_confirm';
+    config.whatsapp.meta.confirmedTemplateName = 'nasalux_cod_order_confirmed';
   });
 
   afterEach(() => {
@@ -138,6 +139,105 @@ describe('Meta WhatsApp Integration & Webhook Suite', () => {
             headers: expect.objectContaining({
               Authorization: 'Bearer EAABtest_token_12345',
             }),
+          })
+        );
+      } finally {
+        global.fetch = originalFetch;
+      }
+    });
+
+    it('should build confirmed template payload with exact 4 body parameters and 0 button components', () => {
+      const orderData = {
+        id: 'uuid-1234-5678',
+        shopifyOrderId: 'shopify_order_123',
+        shopifyOrderNumber: '1005',
+        customerName: 'Abhishek Bhadauriya',
+        customerPhone: '+919876543210',
+        totalAmount: 2499,
+        paymentMethod: 'Cash on Delivery',
+        quantity: 1,
+      };
+
+      const payload = provider.buildConfirmedTemplatePayload(orderData);
+
+      expect(payload.messaging_product).toBe('whatsapp');
+      expect(payload.recipient_type).toBe('individual');
+      expect(payload.to).toBe('919876543210');
+      expect(payload.type).toBe('template');
+      expect(payload.template.name).toBe('nasalux_cod_order_confirmed');
+      expect(payload.template.language.code).toBe('en');
+
+      // Check 4 body parameters: Name, Quantity, Amount, Payment Method
+      expect(payload.template.components).toHaveLength(1);
+      const bodyComponent = payload.template.components.find((c: any) => c.type === 'body');
+      expect(bodyComponent).toBeDefined();
+      expect(bodyComponent.parameters).toHaveLength(4);
+      expect(bodyComponent.parameters).toEqual([
+        { type: 'text', text: 'Abhishek' },
+        { type: 'text', text: '1' },
+        { type: 'text', text: '2,499' },
+        { type: 'text', text: 'Cash on Delivery' },
+      ]);
+
+      const buttonComponents = payload.template.components.filter((c: any) => c.type === 'button');
+      expect(buttonComponents).toHaveLength(0);
+    });
+
+    it('should respect custom confirmed template name configured via environment', () => {
+      config.whatsapp.meta.confirmedTemplateName = 'my_custom_confirmed_template';
+      const payload = provider.buildConfirmedTemplatePayload({
+        id: 'uuid-custom-test',
+        shopifyOrderId: 'shopify_custom',
+        shopifyOrderNumber: '1099',
+        customerName: 'Rohit Sharma',
+        customerPhone: '+919876543210',
+        totalAmount: 3499,
+        paymentMethod: 'Prepaid',
+        quantity: 2,
+      });
+
+      expect(payload.template.name).toBe('my_custom_confirmed_template');
+      const bodyComponent = payload.template.components.find((c: any) => c.type === 'body');
+      expect(bodyComponent.parameters).toEqual([
+        { type: 'text', text: 'Rohit' },
+        { type: 'text', text: '2' },
+        { type: 'text', text: '3,499' },
+        { type: 'text', text: 'Prepaid' },
+      ]);
+    });
+
+    it('should execute sendConfirmationReply via mock fetch sending the confirmed template', async () => {
+      const originalFetch = global.fetch;
+      const mockFetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          messaging_product: 'whatsapp',
+          contacts: [{ input: '919876543210', wa_id: '919876543210' }],
+          messages: [{ id: 'wamid.HBgLMTIzNDU2Nzg5MBUCABEYEkFDMDQ2' }],
+        }),
+      });
+      global.fetch = mockFetch;
+
+      try {
+        const result = await provider.sendConfirmationReply({
+          id: 'uuid-test-order-2',
+          shopifyOrderId: 'shopify_1020',
+          shopifyOrderNumber: '1020',
+          customerName: 'Abhishek Bhadauriya',
+          customerPhone: '+919876543210',
+          totalAmount: 2499,
+          paymentMethod: 'Cash on Delivery',
+          quantity: 1,
+        });
+
+        expect(result.messageId).toBe('wamid.HBgLMTIzNDU2Nzg5MBUCABEYEkFDMDQ2');
+        expect(result.success).toBe(true);
+        expect(result.channel).toBe('WHATSAPP');
+        expect(mockFetch).toHaveBeenCalledWith(
+          expect.stringContaining('/v21.0/100000000000001/messages'),
+          expect.objectContaining({
+            method: 'POST',
+            body: expect.stringContaining('nasalux_cod_order_confirmed'),
           })
         );
       } finally {

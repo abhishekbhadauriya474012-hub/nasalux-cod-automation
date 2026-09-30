@@ -34,6 +34,7 @@ export interface AppConfig {
       appSecret: string;
       apiVersion: string;
       templateName: string;
+      confirmedTemplateName: string;
     };
   };
   cod: {
@@ -53,9 +54,13 @@ const parseCommaSeparated = (val?: string): string[] => {
 };
 
 const resolveDatabaseUrl = (): string => {
+  if (process.env.NODE_ENV === 'test' || process.env.VITEST === 'true') {
+    const dbPath = path.resolve(__dirname, '../../prisma/dev.db').replace(/\\/g, '/');
+    return `file:${dbPath}`;
+  }
   const rawUrl = process.env.DATABASE_URL;
   if (!rawUrl || rawUrl.startsWith('file:')) {
-    const dbPath = path.resolve(__dirname, '../../prisma/dev.db');
+    const dbPath = path.resolve(__dirname, '../../prisma/dev.db').replace(/\\/g, '/');
     return `file:${dbPath}`;
   }
   return rawUrl;
@@ -95,6 +100,10 @@ export const config: AppConfig = {
       appSecret: process.env.META_APP_SECRET || '',
       apiVersion: process.env.META_GRAPH_API_VERSION || 'v21.0',
       templateName: process.env.META_TEMPLATE_NAME || 'nasalux_cod_order_confirm',
+      confirmedTemplateName:
+        process.env.META_WHATSAPP_CONFIRMED_ORDER_TEMPLATE ||
+        process.env.META_CONFIRMED_TEMPLATE_NAME ||
+        'nasalux_cod_order_confirmed',
     },
   },
   cod: {

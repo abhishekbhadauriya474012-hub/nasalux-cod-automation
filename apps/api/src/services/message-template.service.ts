@@ -4,6 +4,7 @@ export interface OrderTemplateData {
   totalAmount: number | string;
   currency?: string;
   paymentMethod?: string;
+  quantity?: number | string;
 }
 
 export class MessageTemplateService {
@@ -42,11 +43,24 @@ Nasalux`;
    * Builds the automated reply message sent after the customer clicks CONFIRM ORDER.
    */
   buildConfirmationReplyMessage(order?: Partial<OrderTemplateData>): string {
-    return `Thank you! Your Nasalux order has been confirmed successfully. ✅
+    const firstName = order?.customerName ? order.customerName.trim().split(' ')[0] : 'Customer';
+    const quantity = order?.quantity ?? 1;
+    const amountStr = typeof order?.totalAmount === 'number'
+      ? order.totalAmount.toLocaleString('en-IN')
+      : order?.totalAmount || '0';
+    const payment = order?.paymentMethod || 'Cash on Delivery';
 
-We will process your order for dispatch.
+    return `✅ Order Confirmed!
 
-Nasalux`;
+Hi ${firstName}, your Nasalux™ order has been successfully confirmed over a call. 📞
+
+📦 Quantity: ${quantity}
+💰 Amount: ₹${amountStr}
+💳 Payment: ${payment}
+
+Thank you for confirming your order with us! Your order will now be processed for dispatch. 🚚
+
+Thank you for choosing Nasalux™ — Breathe Better. Live Brighter. 💙`;
   }
 
   /**

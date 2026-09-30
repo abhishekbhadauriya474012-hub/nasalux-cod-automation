@@ -87,7 +87,8 @@ describe('API Endpoints & End-to-End Workflow', () => {
     const confirmRes = await request(app).post(`/api/orders/${orderId}/confirm`);
     expect(confirmRes.status).toBe(200);
     expect(confirmRes.body.order.confirmationStatus).toBe('CONFIRMED');
-    expect(confirmRes.body.whatsappResponse).toContain('confirmed successfully. ✅');
+    expect(confirmRes.body.whatsappResponse).toContain('✅ Order Confirmed!');
+    expect(confirmRes.body.whatsappResponse).toContain('successfully confirmed');
 
     // 3. Verify messages contain inbound click and outbound reply
     const messagesRes = await request(app).get(`/api/orders/${orderId}/messages`);
@@ -95,7 +96,7 @@ describe('API Endpoints & End-to-End Workflow', () => {
     expect(messagesRes.body[1].direction).toBe('INBOUND');
     expect(messagesRes.body[1].content).toBe('CONFIRM ORDER');
     expect(messagesRes.body[2].direction).toBe('OUTBOUND');
-    expect(messagesRes.body[2].content).toContain('confirmed successfully. ✅');
+    expect(messagesRes.body[2].content).toContain('✅ Order Confirmed!');
 
     // 4. Verify events
     const eventsRes = await request(app).get(`/api/events?orderId=${orderId}`);

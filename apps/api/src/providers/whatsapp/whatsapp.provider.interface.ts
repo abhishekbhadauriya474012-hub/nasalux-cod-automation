@@ -15,6 +15,7 @@ export interface WhatsAppOrderPayload {
   totalAmount: number;
   currency?: string;
   paymentMethod?: string;
+  quantity?: number | string;
 }
 
 export interface WhatsAppProvider {

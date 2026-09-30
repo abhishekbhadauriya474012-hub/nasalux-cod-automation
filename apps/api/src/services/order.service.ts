@@ -303,32 +303,48 @@ export class OrderService {
       },
     });
 
-    // 5. Generate automated WhatsApp confirmation reply
-    const replyResult = await this.whatsappProvider.sendConfirmationReply({
-      id: order.id,
-      shopifyOrderId: order.shopifyOrderId,
-      shopifyOrderNumber: order.shopifyOrderNumber,
-      customerName: order.customerName,
-      customerPhone: order.customerPhone,
-      totalAmount: order.totalAmount,
-    });
+    // 5. Send confirmed-order WhatsApp template
+    let whatsappResponse: string = '';
+    try {
+      const replyResult = await this.whatsappProvider.sendConfirmationReply({
+        id: order.id,
+        shopifyOrderId: order.shopifyOrderId,
+        shopifyOrderNumber: order.shopifyOrderNumber,
+        customerName: order.customerName,
+        customerPhone: order.customerPhone,
+        totalAmount: order.totalAmount,
+        currency: order.currency,
+        paymentMethod: order.paymentMethod,
+        quantity: 1,
+      });
 
-    await prisma.message.create({
-      data: {
-        orderId: order.id,
+      whatsappResponse = replyResult.content;
+
+      await prisma.message.create({
+        data: {
+          orderId: order.id,
+          channel: replyResult.channel,
+          direction: 'OUTBOUND',
+          messageType: 'automated_reply_confirmed',
+          externalMessageId: replyResult.messageId,
+          content: replyResult.content,
+        },
+      });
+
+      await this.logEvent(order.id, 'WHATSAPP_MESSAGE_GENERATED', {
+        messageId: replyResult.messageId,
+        type: 'CONFIRMATION_REPLY',
         channel: replyResult.channel,
-        direction: 'OUTBOUND',
-        messageType: 'automated_reply_confirmed',
-        externalMessageId: replyResult.messageId,
-        content: replyResult.content,
-      },
-    });
-
-    await this.logEvent(order.id, 'WHATSAPP_MESSAGE_GENERATED', {
-      messageId: replyResult.messageId,
-      type: 'CONFIRMATION_REPLY',
-      channel: replyResult.channel,
-    });
+      });
+    } catch (whatsappErr: any) {
+      logger.error(
+        `[OrderService] Failed to send confirmed WhatsApp template for order #${order.shopifyOrderNumber}: ${whatsappErr.message}`
+      );
+      await this.logEvent(order.id, 'WHATSAPP_SEND_FAILED', {
+        type: 'CONFIRMATION_REPLY',
+        error: whatsappErr.message,
+      });
+    }
 
     logger.info(`[OrderService] Order #${order.shopifyOrderNumber} successfully CONFIRMED.`);
 
@@ -336,7 +352,7 @@ export class OrderService {
       success: true,
       message: 'Order confirmed successfully.',
       order: await this.getOrderById(order.id),
-      whatsappResponse: replyResult.content,
+      whatsappResponse: whatsappResponse || messageTemplateService.buildConfirmationReplyMessage(order),
     };
   }
 

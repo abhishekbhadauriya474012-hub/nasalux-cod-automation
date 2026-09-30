@@ -55,24 +55,86 @@ describe('Order Service Lifecycle & Idempotency', () => {
     expect(count).toBe(1);
   });
 
-  it('should confirm order, update status to CONFIRMED, and record events', async () => {
+  it('should confirm order, update status to CONFIRMED, apply Shopify tag, and record confirmed template', async () => {
     const order = await orderService.createTestOrder({
-      customerName: 'Confirm Test',
+      customerName: 'Abhishek Bhadauriya',
       customerPhone: '9876543210',
       shopifyOrderNumber: '1010',
-      totalAmount: 1500,
+      totalAmount: 2499,
       isCOD: true,
+      paymentMethod: 'Cash on Delivery',
     });
 
     const result = await orderService.confirmOrder(order!.id);
     expect(result.success).toBe(true);
     expect(result.order.confirmationStatus).toBe('CONFIRMED');
-    expect(result.whatsappResponse).toContain('confirmed successfully. ✅');
+    expect(result.whatsappResponse).toContain('✅ Order Confirmed!');
+    expect(result.whatsappResponse).toContain('Hi Abhishek, your Nasalux™ order has been successfully confirmed');
+    expect(result.whatsappResponse).toContain('📦 Quantity: 1');
+    expect(result.whatsappResponse).toContain('💰 Amount: ₹2,499');
+    expect(result.whatsappResponse).toContain('💳 Payment: Cash on Delivery');
+
+    // Verify events
+    const events = await prisma.orderEvent.findMany({ where: { orderId: order!.id } });
+    const tagEvent = events.find((e) => e.eventType === 'SHOPIFY_TAG_ADDED');
+    expect(tagEvent).toBeDefined();
+    expect(tagEvent?.payload).toContain('COD-CONFIRMED');
+
+    const msgEvent = events.find((e) => e.eventType === 'WHATSAPP_MESSAGE_GENERATED' && e.payload?.includes('CONFIRMATION_REPLY'));
+    expect(msgEvent).toBeDefined();
 
     // Confirm again (idempotency check)
     const secondConfirm = await orderService.confirmOrder(order!.id);
     expect(secondConfirm.success).toBe(true);
     expect(secondConfirm.message).toContain('already been confirmed');
+
+    // Event count should not duplicate SHOPIFY_TAG_ADDED
+    const tagEventsCount = await prisma.orderEvent.count({
+      where: { orderId: order!.id, eventType: 'SHOPIFY_TAG_ADDED' },
+    });
+    expect(tagEventsCount).toBe(1);
+  });
+
+  it('should preserve CONFIRMED status even if WhatsApp confirmation template send fails', async () => {
+    const order = await orderService.createTestOrder({
+      customerName: 'Resilience Test',
+      customerPhone: '9876543210',
+      shopifyOrderNumber: '1015',
+      totalAmount: 1999,
+      isCOD: true,
+    });
+
+    // Temporarily mock whatsappProvider to throw
+    const originalProvider = (orderService as any).whatsappProvider;
+    const mockProvider = {
+      ...originalProvider,
+      sendConfirmationReply: async () => {
+        throw new Error('Meta API network timeout');
+      },
+    };
+    Object.defineProperty(orderService, 'whatsappProvider', {
+      get: () => mockProvider,
+      configurable: true,
+    });
+
+    try {
+      const result = await orderService.confirmOrder(order!.id);
+      expect(result.success).toBe(true);
+      expect(result.order.confirmationStatus).toBe('CONFIRMED');
+
+      // Check that failure was recorded safely without reverting state
+      const events = await prisma.orderEvent.findMany({ where: { orderId: order!.id } });
+      const failureEvent = events.find((e) => e.eventType === 'WHATSAPP_SEND_FAILED');
+      expect(failureEvent).toBeDefined();
+      expect(failureEvent?.payload).toContain('Meta API network timeout');
+
+      // Check DB order is still CONFIRMED
+      const dbOrder = await orderService.getOrderById(order!.id);
+      expect(dbOrder?.confirmationStatus).toBe('CONFIRMED');
+    } finally {
+      // Restore provider
+      delete (orderService as any).whatsappProvider;
+    }
   });
 
   it('should cancel order, update status to CANCELLED, and record events', async () => {
@@ -163,7 +225,8 @@ describe('Order Service Lifecycle & Idempotency', () => {
     const confirmTextRes = await orderService.handleInboundMessage(order!.id, 'confirm');
     expect(confirmTextRes.success).toBe(true);
     expect(confirmTextRes.order.confirmationStatus).toBe('CONFIRMED');
-    expect(confirmTextRes.whatsappResponse).toContain('confirmed successfully. ✅');
+    expect(confirmTextRes.whatsappResponse).toContain('✅ Order Confirmed!');
+    expect(confirmTextRes.whatsappResponse).toContain('successfully confirmed');
 
     // Create another order and type "cancel"
     const order2 = await orderService.createTestOrder({

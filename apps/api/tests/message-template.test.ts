@@ -39,10 +39,20 @@ describe('Message Template Service', () => {
   });
 
   it('should build polite confirmation reply message', () => {
-    const reply = messageTemplateService.buildConfirmationReplyMessage();
-    expect(reply).toContain('Thank you! Your Nasalux order has been confirmed successfully. ✅');
-    expect(reply).toContain('We will process your order for dispatch.');
-    expect(reply).toContain('Nasalux');
+    const reply = messageTemplateService.buildConfirmationReplyMessage({
+      customerName: 'Abhishek Bhadauriya',
+      shopifyOrderNumber: '1001',
+      totalAmount: 2499,
+      quantity: 1,
+      paymentMethod: 'Cash on Delivery',
+    });
+    expect(reply).toContain('✅ Order Confirmed!');
+    expect(reply).toContain('Hi Abhishek, your Nasalux™ order has been successfully confirmed over a call.');
+    expect(reply).toContain('📦 Quantity: 1');
+    expect(reply).toContain('💰 Amount: ₹2,499');
+    expect(reply).toContain('💳 Payment: Cash on Delivery');
+    expect(reply).toContain('Thank you for confirming your order with us!');
+    expect(reply).toContain('Nasalux™');
   });
 
   it('should build clear cancellation reply message', () => {
