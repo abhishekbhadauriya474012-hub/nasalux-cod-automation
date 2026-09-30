@@ -162,43 +162,82 @@ export class SettingsController {
       }
 
       let wabaId = config.whatsapp.meta.wabaId;
-
-      if (!wabaId) {
-        // Method 1: Check debug_token granular_scopes for WABA target_ids
-        try {
-          const debugEndpoint = `https://graph.facebook.com/${apiVersion}/debug_token?input_token=${accessToken}&access_token=${accessToken}`;
-          const debugRes = await fetch(debugEndpoint);
-          const debugData = await debugRes.json();
-          const granularScopes = debugData?.data?.granular_scopes || [];
-          for (const s of granularScopes) {
-            if (s.target_ids && s.target_ids.length > 0) {
-              wabaId = s.target_ids[0];
-              break;
-            }
-          }
-        } catch (e) {
-          logger.debug('[SettingsController] debug_token resolution attempt skipped:', e);
-        }
-      }
+      let phoneDiagnostic: any = null;
+      let debugTokenDiagnostic: any = null;
 
       if (!wabaId && config.whatsapp.meta.phoneNumberId) {
-        // Method 2: Check phone number node
+        // Method 1: Check phone number node directly
         try {
-          const phoneEndpoint = `https://graph.facebook.com/${apiVersion}/${config.whatsapp.meta.phoneNumberId}?fields=whatsapp_business_account`;
+          const phoneEndpoint = `https://graph.facebook.com/${apiVersion}/${config.whatsapp.meta.phoneNumberId}?fields=id,display_phone_number,verified_name,quality_rating,code_verification_status,whatsapp_business_account`;
           const phoneRes = await fetch(phoneEndpoint, {
             headers: { Authorization: `Bearer ${accessToken}` },
           });
           const phoneData = await phoneRes.json();
-          wabaId = phoneData?.whatsapp_business_account?.id;
-        } catch (e) {
-          logger.debug('[SettingsController] phone endpoint resolution attempt skipped:', e);
+          if (phoneData?.error) {
+            phoneDiagnostic = {
+              valid: false,
+              phoneNumberId: config.whatsapp.meta.phoneNumberId,
+              error: phoneData.error.message || `Meta error code ${phoneData.error.code}`,
+              code: phoneData.error.code,
+              type: phoneData.error.type,
+            };
+          } else {
+            phoneDiagnostic = {
+              valid: true,
+              phoneNumberId: phoneData.id || config.whatsapp.meta.phoneNumberId,
+              displayPhoneNumber: phoneData.display_phone_number,
+              verifiedName: phoneData.verified_name,
+              qualityRating: phoneData.quality_rating,
+              codeVerificationStatus: phoneData.code_verification_status,
+              wabaId: phoneData?.whatsapp_business_account?.id,
+            };
+            wabaId = phoneData?.whatsapp_business_account?.id;
+          }
+        } catch (e: any) {
+          logger.debug('[SettingsController] phone endpoint resolution attempt failed:', e);
+          phoneDiagnostic = { valid: false, error: e.message };
+        }
+      }
+
+      if (!wabaId) {
+        // Method 2: Check debug_token granular_scopes for WABA target_ids
+        try {
+          const debugEndpoint = `https://graph.facebook.com/${apiVersion}/debug_token?input_token=${accessToken}&access_token=${accessToken}`;
+          const debugRes = await fetch(debugEndpoint);
+          const debugData = await debugRes.json();
+          if (debugData?.data) {
+            debugTokenDiagnostic = {
+              appId: debugData.data.app_id,
+              type: debugData.data.type,
+              isValid: debugData.data.is_valid,
+              scopes: debugData.data.scopes,
+            };
+            const granularScopes = debugData.data.granular_scopes || [];
+            for (const s of granularScopes) {
+              if (s.target_ids && s.target_ids.length > 0) {
+                wabaId = s.target_ids[0];
+                debugTokenDiagnostic.resolvedWabaId = wabaId;
+                break;
+              }
+            }
+          } else if (debugData?.error) {
+            debugTokenDiagnostic = {
+              isValid: false,
+              error: debugData.error.message || `Meta error code ${debugData.error.code}`,
+              code: debugData.error.code,
+            };
+          }
+        } catch (e: any) {
+          logger.debug('[SettingsController] debug_token resolution attempt skipped:', e);
         }
       }
 
       if (!wabaId) {
         res.status(400).json({
           success: false,
-          error: 'Could not resolve WhatsApp Business Account ID (WABA_ID). Set META_WABA_ID in environment.',
+          error: 'Could not resolve WhatsApp Business Account ID (WABA_ID). Set META_WABA_ID in environment or verify phone permissions.',
+          phoneNumberCheck: phoneDiagnostic,
+          debugTokenCheck: debugTokenDiagnostic,
         });
         return;
       }
@@ -240,6 +279,8 @@ export class SettingsController {
         status: matched.status,
         category: matched.category,
         language: matched.language,
+        wabaId,
+        phoneNumberDetails: phoneDiagnostic,
       });
     } catch (err: any) {
       logger.error(`[SettingsController] Check Meta template failed: ${err.message}`);
