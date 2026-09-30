@@ -165,10 +165,10 @@ export class SettingsController {
       let phoneDiagnostic: any = null;
       let debugTokenDiagnostic: any = null;
 
-      if (!wabaId && config.whatsapp.meta.phoneNumberId) {
-        // Method 1: Check phone number node directly
+      if (config.whatsapp.meta.phoneNumberId) {
+        // Method 1: Check phone number node directly with standard fields
         try {
-          const phoneEndpoint = `https://graph.facebook.com/${apiVersion}/${config.whatsapp.meta.phoneNumberId}?fields=id,display_phone_number,verified_name,quality_rating,code_verification_status,whatsapp_business_account`;
+          const phoneEndpoint = `https://graph.facebook.com/${apiVersion}/${config.whatsapp.meta.phoneNumberId}?fields=id,display_phone_number,verified_name,quality_rating,code_verification_status,name_status`;
           const phoneRes = await fetch(phoneEndpoint, {
             headers: { Authorization: `Bearer ${accessToken}` },
           });
@@ -189,9 +189,8 @@ export class SettingsController {
               verifiedName: phoneData.verified_name,
               qualityRating: phoneData.quality_rating,
               codeVerificationStatus: phoneData.code_verification_status,
-              wabaId: phoneData?.whatsapp_business_account?.id,
+              nameStatus: phoneData.name_status,
             };
-            wabaId = phoneData?.whatsapp_business_account?.id;
           }
         } catch (e: any) {
           logger.debug('[SettingsController] phone endpoint resolution attempt failed:', e);
@@ -218,6 +217,19 @@ export class SettingsController {
                 wabaId = s.target_ids[0];
                 debugTokenDiagnostic.resolvedWabaId = wabaId;
                 break;
+              }
+            }
+
+            // If still not resolved, query app's or user's whatsapp_business_accounts
+            if (!wabaId && debugData.data.app_id) {
+              const wabaEndpoint = `https://graph.facebook.com/${apiVersion}/${debugData.data.app_id}/whatsapp_business_accounts`;
+              const wabaRes = await fetch(wabaEndpoint, {
+                headers: { Authorization: `Bearer ${accessToken}` },
+              });
+              const wabaData = await wabaRes.json();
+              if (wabaData?.data && wabaData.data.length > 0) {
+                wabaId = wabaData.data[0].id;
+                debugTokenDiagnostic.resolvedWabaId = wabaId;
               }
             }
           } else if (debugData?.error) {
