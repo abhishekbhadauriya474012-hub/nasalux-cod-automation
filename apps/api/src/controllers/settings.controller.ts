@@ -232,7 +232,7 @@ export class SettingsController {
               const bizEndpoint = `https://graph.facebook.com/${apiVersion}/me/businesses?fields=id,name,owned_whatsapp_business_accounts{id,name,currency,phone_numbers{id,display_phone_number,verified_name}},client_whatsapp_business_accounts{id,name,currency,phone_numbers{id,display_phone_number,verified_name}}`;
               const bizRes = await fetch(bizEndpoint, { headers: { Authorization: `Bearer ${accessToken}` } });
               const bizData = await bizRes.json();
-              if (bizData?.data) {
+              if (bizData?.data && bizData.data.length > 0) {
                 for (const b of bizData.data) {
                   const owned = b.owned_whatsapp_business_accounts?.data || [];
                   const client = b.client_whatsapp_business_accounts?.data || [];
@@ -245,29 +245,39 @@ export class SettingsController {
                     });
                   }
                 }
+              } else if (bizData?.error) {
+                discoveryLogs.push(`me/businesses: ${bizData.error.message} (code ${bizData.error.code})`);
+              } else {
+                discoveryLogs.push(`me/businesses: 0 businesses found for this token`);
               }
             } catch (e: any) {
-              discoveryLogs.push(`me/businesses query error: ${e.message}`);
+              discoveryLogs.push(`me/businesses error: ${e.message}`);
             }
 
-            // Strategy B: me/whatsapp_business_accounts or me/assigned_whatsapp_business_accounts
-            try {
-              const meWabaEndpoint = `https://graph.facebook.com/${apiVersion}/me/whatsapp_business_accounts?fields=id,name,currency,phone_numbers{id,display_phone_number,verified_name}`;
-              const meWabaRes = await fetch(meWabaEndpoint, { headers: { Authorization: `Bearer ${accessToken}` } });
-              const meWabaData = await meWabaRes.json();
-              if (meWabaData?.data) {
-                for (const acc of meWabaData.data) {
-                  if (!wabaAccountsFound.some((x) => x.id === acc.id)) {
-                    wabaAccountsFound.push({
-                      id: acc.id,
-                      name: acc.name,
-                      phoneNumbers: acc.phone_numbers?.data || [],
-                    });
+            // Strategy B: me/whatsapp_business_accounts & me/assigned_whatsapp_business_accounts
+            for (const ep of ['me/whatsapp_business_accounts', 'me/assigned_whatsapp_business_accounts']) {
+              try {
+                const meWabaEndpoint = `https://graph.facebook.com/${apiVersion}/${ep}?fields=id,name,currency,phone_numbers{id,display_phone_number,verified_name}`;
+                const meWabaRes = await fetch(meWabaEndpoint, { headers: { Authorization: `Bearer ${accessToken}` } });
+                const meWabaData = await meWabaRes.json();
+                if (meWabaData?.data && meWabaData.data.length > 0) {
+                  for (const acc of meWabaData.data) {
+                    if (!wabaAccountsFound.some((x) => x.id === acc.id)) {
+                      wabaAccountsFound.push({
+                        id: acc.id,
+                        name: acc.name,
+                        phoneNumbers: acc.phone_numbers?.data || [],
+                      });
+                    }
                   }
+                } else if (meWabaData?.error) {
+                  discoveryLogs.push(`${ep}: ${meWabaData.error.message} (code ${meWabaData.error.code})`);
+                } else {
+                  discoveryLogs.push(`${ep}: 0 accounts found`);
                 }
+              } catch (e: any) {
+                discoveryLogs.push(`${ep} error: ${e.message}`);
               }
-            } catch (e: any) {
-              discoveryLogs.push(`me/whatsapp_business_accounts query error: ${e.message}`);
             }
 
             // Strategy C: appId/whatsapp_business_accounts
@@ -276,7 +286,7 @@ export class SettingsController {
                 const appWabaEndpoint = `https://graph.facebook.com/${apiVersion}/${appId}/whatsapp_business_accounts?fields=id,name,currency,phone_numbers{id,display_phone_number,verified_name}`;
                 const appWabaRes = await fetch(appWabaEndpoint, { headers: { Authorization: `Bearer ${accessToken}` } });
                 const appWabaData = await appWabaRes.json();
-                if (appWabaData?.data) {
+                if (appWabaData?.data && appWabaData.data.length > 0) {
                   for (const acc of appWabaData.data) {
                     if (!wabaAccountsFound.some((x) => x.id === acc.id)) {
                       wabaAccountsFound.push({
@@ -286,9 +296,13 @@ export class SettingsController {
                       });
                     }
                   }
+                } else if (appWabaData?.error) {
+                  discoveryLogs.push(`app/whatsapp_business_accounts: ${appWabaData.error.message} (code ${appWabaData.error.code})`);
+                } else {
+                  discoveryLogs.push(`app/whatsapp_business_accounts: 0 accounts found`);
                 }
               } catch (e: any) {
-                discoveryLogs.push(`app/whatsapp_business_accounts query error: ${e.message}`);
+                discoveryLogs.push(`app/whatsapp_business_accounts error: ${e.message}`);
               }
             }
 
