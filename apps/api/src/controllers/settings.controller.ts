@@ -161,7 +161,8 @@ export class SettingsController {
         return;
       }
 
-      let wabaId = config.whatsapp.meta.wabaId;
+      const explicitWabaId = (req.query?.wabaId as string) || (req.query?.waba_id as string);
+      let wabaId = explicitWabaId || config.whatsapp.meta.wabaId;
       let phoneDiagnostic: any = null;
       let debugTokenDiagnostic: any = null;
 
@@ -346,6 +347,45 @@ export class SettingsController {
         return;
       }
 
+      let wabaNodeDetails: any = null;
+      let wabaPhoneNumbers: any[] = [];
+
+      // Query WABA details directly
+      try {
+        const wabaNodeEndpoint = `https://graph.facebook.com/${apiVersion}/${wabaId}?fields=id,name,currency,timezone_id,account_review_status`;
+        const wabaNodeRes = await fetch(wabaNodeEndpoint, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        const wabaNodeData = await wabaNodeRes.json();
+        if (wabaNodeData?.id) {
+          wabaNodeDetails = wabaNodeData;
+          wabaName = wabaNodeData.name || wabaName;
+        } else if (wabaNodeData?.error) {
+          wabaNodeDetails = { error: wabaNodeData.error.message, code: wabaNodeData.error.code, type: wabaNodeData.error.type };
+        }
+      } catch (e: any) {
+        wabaNodeDetails = { error: e.message };
+      }
+
+      // Query phone numbers under this WABA
+      try {
+        const wabaPhonesEndpoint = `https://graph.facebook.com/${apiVersion}/${wabaId}/phone_numbers?fields=id,display_phone_number,verified_name,quality_rating,code_verification_status,name_status`;
+        const wabaPhonesRes = await fetch(wabaPhonesEndpoint, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        const wabaPhonesData = await wabaPhonesRes.json();
+        if (wabaPhonesData?.data) {
+          wabaPhoneNumbers = wabaPhonesData.data;
+        }
+      } catch (e: any) {
+        logger.debug('[SettingsController] WABA phone numbers query failed:', e);
+      }
+
+      const isTargetPhoneInWaba = Boolean(
+        config.whatsapp.meta.phoneNumberId &&
+          wabaPhoneNumbers.some((p) => String(p.id) === String(config.whatsapp.meta.phoneNumberId))
+      );
+
       const templateEndpoint = `https://graph.facebook.com/${apiVersion}/${wabaId}/message_templates?name=${encodeURIComponent(templateName)}`;
       const templateRes = await fetch(templateEndpoint, {
         headers: { Authorization: `Bearer ${accessToken}` },
@@ -357,6 +397,14 @@ export class SettingsController {
         res.status(502).json({
           success: false,
           error: `Meta WhatsApp API error: ${errorMsg}`,
+          metaHttpCode: templateRes.status,
+          metaErrorCode: templateData?.error?.code,
+          wabaId,
+          wabaName,
+          wabaDetails: wabaNodeDetails,
+          wabaPhoneNumbers,
+          isTargetPhoneInWaba,
+          phoneNumberDetails: phoneDiagnostic,
         });
         return;
       }
@@ -372,6 +420,12 @@ export class SettingsController {
           status: 'NOT_FOUND',
           totalTemplatesOnAccount: templates.length,
           availableTemplateNames: templates.map((t: any) => t.name),
+          wabaId,
+          wabaName,
+          wabaDetails: wabaNodeDetails,
+          wabaPhoneNumbers,
+          isTargetPhoneInWaba,
+          phoneNumberDetails: phoneDiagnostic,
         });
         return;
       }
@@ -385,6 +439,9 @@ export class SettingsController {
         language: matched.language,
         wabaId,
         wabaName,
+        wabaDetails: wabaNodeDetails,
+        wabaPhoneNumbers,
+        isTargetPhoneInWaba,
         phoneNumberDetails: phoneDiagnostic,
         wabaAccountsFound,
       });
