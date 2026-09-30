@@ -56,18 +56,6 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
               { type: 'text', text: order.paymentMethod || 'Cash on Delivery' },
             ],
           },
-          {
-            type: 'button',
-            sub_type: 'quick_reply',
-            index: '0',
-            parameters: [{ type: 'payload', payload: `CONFIRM_${order.id}` }],
-          },
-          {
-            type: 'button',
-            sub_type: 'quick_reply',
-            index: '1',
-            parameters: [{ type: 'payload', payload: `CANCEL_${order.id}` }],
-          },
         ],
       },
     };

@@ -102,13 +102,13 @@ export class WebhookController {
 
             // 2. Quick Reply Button Tap
             if (message?.type === 'button') {
-              const payload: string = message.button?.payload || '';
+              const payload: string = message.button?.payload || message.button?.text || '';
               await this.processButtonPayload(payload, fromPhone, wamid);
             }
             // 3. Interactive Button Reply
             else if (message?.type === 'interactive') {
               const buttonReply = message.interactive?.button_reply;
-              const payload: string = buttonReply?.id || '';
+              const payload: string = buttonReply?.id || buttonReply?.title || '';
               await this.processButtonPayload(payload, fromPhone, wamid);
             }
             // 4. Inbound Customer Text Fallback
@@ -142,14 +142,36 @@ export class WebhookController {
    * Helper to dispatch confirm/cancel actions from button payloads.
    */
   private async processButtonPayload(payload: string, fromPhone?: string, wamid?: string): Promise<void> {
-    if (payload.startsWith('CONFIRM_')) {
-      const orderId = payload.replace('CONFIRM_', '').trim();
+    const normalized = (payload || '').trim().toUpperCase();
+
+    if (normalized.startsWith('CONFIRM_')) {
+      const orderId = payload.replace(/^CONFIRM_/i, '').trim();
       logger.info(`[MetaWebhook] Customer tapped CONFIRM ORDER for Order ID ${orderId}`);
       await orderService.confirmOrder(orderId, 'WHATSAPP', wamid);
-    } else if (payload.startsWith('CANCEL_')) {
-      const orderId = payload.replace('CANCEL_', '').trim();
+    } else if (normalized.startsWith('CANCEL_')) {
+      const orderId = payload.replace(/^CANCEL_/i, '').trim();
       logger.info(`[MetaWebhook] Customer tapped CANCEL ORDER for Order ID ${orderId}`);
       await orderService.cancelOrder(orderId, 'WHATSAPP', wamid);
+    } else if (normalized.includes('CONFIRM') || normalized === 'CONFIRM ORDER' || normalized === 'CONFIRM_ORDER') {
+      if (fromPhone) {
+        const pendingOrder = await orderService.findLatestPendingOrderByPhone(fromPhone);
+        if (pendingOrder) {
+          logger.info(`[MetaWebhook] Customer tapped CONFIRM ORDER for pending Order #${pendingOrder.shopifyOrderNumber}`);
+          await orderService.confirmOrder(pendingOrder.id, 'WHATSAPP', wamid);
+        } else {
+          logger.warn(`[MetaWebhook] Received CONFIRM button from ${fromPhone} with no active pending order.`);
+        }
+      }
+    } else if (normalized.includes('CANCEL') || normalized === 'CANCEL ORDER' || normalized === 'CANCEL_ORDER') {
+      if (fromPhone) {
+        const pendingOrder = await orderService.findLatestPendingOrderByPhone(fromPhone);
+        if (pendingOrder) {
+          logger.info(`[MetaWebhook] Customer tapped CANCEL ORDER for pending Order #${pendingOrder.shopifyOrderNumber}`);
+          await orderService.cancelOrder(pendingOrder.id, 'WHATSAPP', wamid);
+        } else {
+          logger.warn(`[MetaWebhook] Received CANCEL button from ${fromPhone} with no active pending order.`);
+        }
+      }
     } else {
       logger.warn(`[MetaWebhook] Unknown button payload format: "${payload}"`);
     }

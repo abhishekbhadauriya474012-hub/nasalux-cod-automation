@@ -42,7 +42,7 @@ describe('Meta WhatsApp Integration & Webhook Suite', () => {
   describe('MetaWhatsAppProvider Unit & Template Payload Builder', () => {
     const provider = new MetaWhatsAppProvider();
 
-    it('should build correct template payload with quick reply buttons', () => {
+    it('should build correct template payload with exact 4 body parameters', () => {
       const orderData = {
         id: 'uuid-1234-5678',
         shopifyOrderId: 'shopify_order_123',
@@ -62,6 +62,7 @@ describe('Meta WhatsApp Integration & Webhook Suite', () => {
       expect(payload.template.language.code).toBe('en');
 
       // Check body parameters
+      expect(payload.template.components).toHaveLength(1);
       const bodyComponent = payload.template.components.find((c: any) => c.type === 'body');
       expect(bodyComponent).toBeDefined();
       expect(bodyComponent.parameters).toEqual([
@@ -70,18 +71,6 @@ describe('Meta WhatsApp Integration & Webhook Suite', () => {
         { type: 'text', text: '₹2,499' },
         { type: 'text', text: 'Cash on Delivery' },
       ]);
-
-      // Check button payloads
-      const button0 = payload.template.components.find((c: any) => c.type === 'button' && c.index === '0');
-      const button1 = payload.template.components.find((c: any) => c.type === 'button' && c.index === '1');
-
-      expect(button0).toBeDefined();
-      expect(button0.sub_type).toBe('quick_reply');
-      expect(button0.parameters[0].payload).toBe('CONFIRM_uuid-1234-5678');
-
-      expect(button1).toBeDefined();
-      expect(button1.sub_type).toBe('quick_reply');
-      expect(button1.parameters[0].payload).toBe('CANCEL_uuid-1234-5678');
     });
 
     it('should sanitize phone numbers for recipient', () => {
@@ -369,6 +358,52 @@ describe('Meta WhatsApp Integration & Webhook Suite', () => {
 
       const updatedOrder = await prisma.order.findUnique({ where: { id: order.id } });
       expect(updatedOrder?.confirmationStatus).toBe('CANCELLED');
+    });
+
+    it('should handle static quick-reply button text (Confirm Order) and resolve via phone lookup', async () => {
+      const order = await orderService.createTestOrder({
+        customerName: 'Ananya Gupta',
+        customerPhone: '+919876543299',
+        shopifyOrderNumber: '2099',
+        totalAmount: 1899,
+        isCOD: true,
+      });
+
+      const webhookPayload = {
+        object: 'whatsapp_business_account',
+        entry: [
+          {
+            id: 'WABA_ID',
+            changes: [
+              {
+                value: {
+                  messaging_product: 'whatsapp',
+                  messages: [
+                    {
+                      from: '919876543299',
+                      id: 'wamid.HBgLMTIzNDU2Nzg5OV==',
+                      timestamp: '1790620099',
+                      type: 'button',
+                      button: {
+                        text: 'Confirm Order',
+                        payload: 'Confirm Order',
+                      },
+                    },
+                  ],
+                },
+                field: 'messages',
+              },
+            ],
+          },
+        ],
+      };
+
+      const res = await request(app).post('/webhooks/meta/whatsapp').send(webhookPayload);
+      expect(res.status).toBe(200);
+      expect(res.body.status).toBe('ok');
+
+      const updatedOrder = await prisma.order.findUnique({ where: { id: order.id } });
+      expect(updatedOrder?.confirmationStatus).toBe('CONFIRMED');
     });
 
     it('should handle interactive button replies (interactive.button_reply)', async () => {
