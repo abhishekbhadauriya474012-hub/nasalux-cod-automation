@@ -386,7 +386,7 @@ export class SettingsController {
           wabaPhoneNumbers.some((p) => String(p.id) === String(config.whatsapp.meta.phoneNumberId))
       );
 
-      const templateEndpoint = `https://graph.facebook.com/${apiVersion}/${wabaId}/message_templates?name=${encodeURIComponent(templateName)}`;
+      const templateEndpoint = `https://graph.facebook.com/${apiVersion}/${wabaId}/message_templates?limit=100`;
       const templateRes = await fetch(templateEndpoint, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
@@ -409,8 +409,19 @@ export class SettingsController {
         return;
       }
 
-      const templates = templateData?.data || [];
-      const matched = templates.find((t: any) => t.name === templateName);
+      const templates: any[] = templateData?.data || [];
+      const templateSummaries = templates.map((t: any) => ({
+        id: t.id,
+        name: t.name,
+        status: t.status,
+        category: t.category,
+        language: t.language,
+        components: t.components,
+      }));
+
+      const matched = templates.find(
+        (t: any) => t.name === templateName || t.name?.toLowerCase() === templateName?.toLowerCase()
+      );
 
       if (!matched) {
         res.status(200).json({
@@ -419,6 +430,7 @@ export class SettingsController {
           templateName,
           status: 'NOT_FOUND',
           totalTemplatesOnAccount: templates.length,
+          allTemplatesOnAccount: templateSummaries,
           availableTemplateNames: templates.map((t: any) => t.name),
           wabaId,
           wabaName,
@@ -437,6 +449,7 @@ export class SettingsController {
         status: matched.status,
         category: matched.category,
         language: matched.language,
+        components: matched.components,
         wabaId,
         wabaName,
         wabaDetails: wabaNodeDetails,
@@ -444,6 +457,7 @@ export class SettingsController {
         isTargetPhoneInWaba,
         phoneNumberDetails: phoneDiagnostic,
         wabaAccountsFound,
+        allTemplatesOnAccount: templateSummaries,
       });
     } catch (err: any) {
       logger.error(`[SettingsController] Check Meta template failed: ${err.message}`);
