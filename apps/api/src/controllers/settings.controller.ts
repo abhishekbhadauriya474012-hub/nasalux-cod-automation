@@ -497,6 +497,56 @@ export class SettingsController {
       });
     }
   }
+
+  /**
+   * Registers a WhatsApp Business phone number node on Meta Cloud API with a 6-digit PIN.
+   */
+  async registerPhoneNumber(req: Request, res: Response): Promise<void> {
+    try {
+      const pin = req.body?.pin || '123456';
+      const accessToken = config.whatsapp.meta.accessToken;
+      const phoneNumberId = config.whatsapp.meta.phoneNumberId;
+      const apiVersion = config.whatsapp.meta.apiVersion || 'v21.0';
+
+      if (!accessToken || !phoneNumberId) {
+        res.status(400).json({ success: false, error: 'Meta WhatsApp credentials are not configured.' });
+        return;
+      }
+
+      const endpoint = `https://graph.facebook.com/${apiVersion}/${phoneNumberId}/register`;
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          pin,
+        }),
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        res.status(502).json({
+          success: false,
+          error: data?.error?.message || `HTTP ${response.status}`,
+          code: data?.error?.code,
+          type: data?.error?.type,
+        });
+        return;
+      }
+
+      res.status(200).json({
+        success: true,
+        data,
+        message: 'Phone number successfully registered with Meta WhatsApp Cloud API.',
+      });
+    } catch (err: any) {
+      logger.error(`[SettingsController] Register phone number failed: ${err.message}`);
+      res.status(502).json({ success: false, error: err.message });
+    }
+  }
 }
 
 export const settingsController = new SettingsController();
